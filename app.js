@@ -5,7 +5,11 @@ const video = document.querySelector('video');
 let track, lock, choice = 0, generation = 0, busy = false, timer;
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
 const torch = (camera,on) => camera.applyConstraints({advanced:[{torch:on}]});
+function pulseMs(value){
+  return choice===2 ? ({90:55,150:80,250:120})[value] : Number(value);
+}
 function update(){
+  for(const option of $('pulse').options)option.textContent=pulseMs(option.value)+' ms';
   buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===choice)));
   $('go').textContent = track && !$('go').disabled ? (choice ? 'Start '+nameOfMode() : 'Open flitsknop') : 'Camera activeren';
   $('stop').hidden = !track || $('go').disabled;
@@ -77,16 +81,18 @@ async function flash(session){
   try{
     await torch(camera,true);
     if(session!==generation)return;
-    await wait(+$('pulse').value);
+    await wait(pulseMs($('pulse').value));
     if(session!==generation)return;
     await torch(camera,false);
-    await wait(390);
+    await wait(choice===2 ? 85 : 390);
   }catch{if(session===generation)stop('Flitslicht onderbroken. Activeer de camera opnieuw.')}
   finally{clearTimeout(guard);if(session===generation)busy=false}
 }
 async function run(session){
   const pattern=[900,1900,800,850,2650,1200,1700];
   const speed=+$('pace').value;
+  // [number of flashes, onset spacing, pause after last onset] in ms
+  const bursts=[[2,235,1950],[3,315,1120],[1,0,1100],[3,190,1550]];
   let index=0, remaining=0;
   if(choice===3)timer=setTimeout(()=>stop('Scène afgelopen. Camera uit.'),1000*$('duration').value);
   else await wait(100+Math.random()*800);
@@ -97,11 +103,18 @@ async function run(session){
     let interval;
     if(choice===1)interval=1500+Math.random()*3000;
     if(choice===2){
-      if(!remaining)remaining=2+Math.floor(Math.random()*3);
-      interval=--remaining ? 760+Math.random()*300 : 2200+Math.random()*2200;
+      const [count,spacing,pause]=bursts[index];
+      if(!remaining)remaining=count;
+      const jitter=0.9+Math.random()*0.2;
+      if(--remaining){
+        interval=spacing*jitter*speed;
+      }else{
+        interval=Math.max(1050,pause*jitter*speed);
+        index=(index+1)%bursts.length;
+      }
     }
     if(choice===3)interval=pattern[index++%pattern.length];
-    await wait(Math.max(0,interval*speed-(performance.now()-start)));
+    await wait(Math.max(0,(choice===2 ? interval : interval*speed)-(performance.now()-start)));
   }
 }
 $('go').onclick=()=>{
